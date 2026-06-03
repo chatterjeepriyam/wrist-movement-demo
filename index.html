@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Forearm Biomechanics & EMG Simulator</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', Arial, sans-serif;
+      background: #f1f5f9;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .app { width: 100%; max-width: 960px; }
+    h1 { font-size: 1.5rem; font-weight: 700; color: #0f172a; }
+    .subtitle { color: #64748b; font-size: 0.9rem; margin-top: 4px; }
+    .header {
+      margin-bottom: 20px;
+      display: flex; justify-content: space-between;
+      align-items: flex-start; flex-wrap: wrap; gap: 12px;
+    }
+    .badges { display: flex; gap: 8px; flex-wrap: wrap; }
+    .badge {
+      padding: 4px 12px; border-radius: 9999px; font-size: 0.75rem;
+      font-weight: 600; border: 1px solid #e2e8f0;
+      background: #fff; color: #64748b; transition: all 0.3s;
+    }
+    .badge.active-ext  { background: #fee2e2; color: #b91c1c; border-color: #fca5a5; }
+    .badge.active-flex { background: #fef3c7; color: #b45309; border-color: #fcd34d; }
+
+    .grid { display: grid; grid-template-columns: 290px 1fr; gap: 20px; }
+    @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } }
+
+    .left-col { display: flex; flex-direction: column; gap: 16px; }
+    .card {
+      background: #fff; border-radius: 12px; border: 1px solid #e2e8f0;
+      padding: 18px; box-shadow: 0 1px 4px rgba(0,0,0,0.05);
+    }
+    .card-title {
+      font-size: 0.7rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.08em; color: #94a3b8; margin-bottom: 14px;
+    }
+    .btn-group { display: flex; flex-direction: column; gap: 10px; }
+    .btn {
+      width: 100%; padding: 10px 16px; border-radius: 8px;
+      border: 1px solid #e2e8f0; background: #fff; cursor: pointer;
+      font-size: 0.9rem; font-weight: 500;
+      display: flex; justify-content: space-between; align-items: center;
+      transition: all 0.2s; color: #374151;
+    }
+    .btn:hover { background: #f8fafc; border-color: #cbd5e1; }
+    .btn.active-ext     { background: #ef4444; color: #fff; border-color: #ef4444; }
+    .btn.active-flex    { background: #f59e0b; color: #fff; border-color: #f59e0b; }
+    .btn.active-neutral { background: #e2e8f0; color: #374151; border-color: #cbd5e1; }
+
+    /* Angle slider */
+    .slider-wrap { display: flex; flex-direction: column; gap: 6px; }
+    .slider-row  { display: flex; align-items: center; gap: 10px; }
+    input[type=range] { flex: 1; accent-color: #ef4444; cursor: pointer; }
+    .angle-display {
+      font-size: 1.1rem; font-weight: 700; color: #0f172a;
+      min-width: 52px; text-align: right;
+    }
+    .slider-labels {
+      display: flex; justify-content: space-between;
+      font-size: 0.7rem; color: #94a3b8;
+    }
+
+    .emg-wrap {
+      background: #0f172a; border-radius: 8px; overflow: hidden;
+      height: 110px; position: relative;
+    }
+    #emgCanvas { width: 100%; height: 100%; display: block; }
+    .emg-label {
+      position: absolute; top: 6px; right: 8px;
+      font-size: 0.7rem; font-family: monospace; color: #94a3b8;
+    }
+    .emg-muscle-label {
+      position: absolute; top: 6px; left: 8px;
+      font-size: 0.7rem; font-family: monospace; font-weight: 700;
+    }
+
+    .svg-card {
+      background: #fff; border-radius: 12px; border: 1px solid #e2e8f0;
+      padding: 18px; display: flex; flex-direction: column;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.05);
+    }
+    .svg-card .card-title { margin-bottom: 8px; }
+    #armSvg {
+      width: 100%; height: auto;
+      transform: rotate(180deg);
+      transform-origin: center center;
+    }
+
+    .state-info {
+      padding: 10px 14px; border-radius: 8px;
+      background: #f8fafc; border: 1px solid #e2e8f0;
+      font-size: 0.82rem; color: #475569; line-height: 1.6;
+    }
+    .state-info strong { color: #0f172a; }
+  </style>
+</head>
+<body>
+<div class="app">
+  <div class="header">
+    <div>
+      <h1>Forearm Biomechanics & EMG</h1>
+      <p class="subtitle">Wrist Flexion / Extension — Handshake Orientation — Muscle Activation & Electrical Signal</p>
+    </div>
+    <div class="badges">
+      <span class="badge" id="badgeExt">Extensor Active</span>
+      <span class="badge" id="badgeFlex">Flexor Active</span>
+    </div>
+  </div>
+
+  <div class="grid">
+    <!-- LEFT COLUMN -->
+    <div class="left-col">
+
+      <!-- Motor Control -->
+      <div class="card">
+        <div class="card-title">Motor Control</div>
+        <div class="btn-group">
+          <button class="btn" id="btnExt" onclick="setState('extension')">
+            Wrist Extension
+            <span style="font-size:0.8rem;opacity:0.7;">(hand back)</span>
+            <span style="font-size:1.1rem;">→</span>
+          </button>
+          <button class="btn active-neutral" id="btnNeu" onclick="setState('neutral')">
+            Relax / Neutral <span>↻</span>
+          </button>
+          <button class="btn" id="btnFlex" onclick="setState('flexion')">
+            Wrist Flexion
+            <span style="font-size:0.8rem;opacity:0.7;">(palm down)</span>
+            <span style="font-size:1.1rem;">←</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Angle Slider -->
+      <div class="card">
+        <div class="card-title">Wrist Angle</div>
+        <div class="slider-wrap">
+          <div class="slider-row">
+            <input type="range" id="angleSlider" min="-32" max="32" value="0"
+              oninput="onSlider(this.value)"/>
+            <span class="angle-display" id="angleDisplay">0°</span>
+          </div>
+          <div class="slider-labels">
+            <span>−32° Flexion</span>
+            <span>+32° Extension</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- EMG -->
+      <div class="card">
+        <div class="card-title" style="display:flex;justify-content:space-between;">
+          <span>Live EMG Signal</span>
+          <span style="font-size:0.8rem;color:#94a3b8;">Simulated</span>
+        </div>
+        <div class="emg-wrap">
+          <canvas id="emgCanvas" width="500" height="110"></canvas>
+          <div class="emg-muscle-label" id="emgMuscleLabel" style="color:#94a3b8;">—</div>
+          <div class="emg-label" id="emgLabel">~10 µV</div>
+        </div>
+        <div style="margin-top:8px;font-size:0.72rem;color:#94a3b8;text-align:center;">
+          ← Time (ms)   Amplitude (µV) ↕
+        </div>
+      </div>
+
+      <!-- Info Box -->
+      <div class="card state-info" id="infoBox">
+        <strong>Neutral Position:</strong> Forearm in handshake orientation. Both extensor and flexor groups are relaxed. EMG shows low-amplitude baseline noise only.
+      </div>
+    </div>
+
+    <!-- RIGHT COLUMN: SVG Anatomy — UNCHANGED orientation & muscle logic -->
+    <div class="svg-card">
+      <div class="card-title">Anatomical Illustration</div>
+      <!--
+        ORIENTATION: Forearm is VERTICAL (top = elbow, bottom = wrist/hand).
+        Wrist Extension  → hand rotates RIGHT  (+32°)
+        Wrist Flexion    → hand rotates LEFT   (-32°)
+        Extensor Group   = right / dorsal side of forearm
+        Flexor Group     = left  / palmar side of forearm
+        SVG is rotated 180° via CSS so it appears in correct anatomical view.
+      -->
+      <svg id="armSvg" viewBox="0 0 540 420" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="bone" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%"   stop-color="#f1f5f9"/>
+            <stop offset="100%" stop-color="#cbd5e1"/>
+          </linearGradient>
+          <radialGradient id="pivot">
+            <stop offset="60%"  stop-color="#94a3b8"/>
+            <stop offset="100%" stop-color="#475569"/>
+          </radialGradient>
+          <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+            <feDropShadow dx="0" dy="1" stdDeviation="2.5" flood-color="#00000022"/>
+          </filter>
+          <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="5" result="blur"/>
+            <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+          <filter id="glowAmber" x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="5" result="blur"/>
+            <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+        </defs>
+
+        <!-- ═══ ELBOW BLOCK (top) ═══ -->
+        <rect x="192" y="16" width="118" height="48" rx="9"
+              fill="url(#bone)" stroke="#94a3b8" stroke-width="1.5" filter="url(#shadow)"/>
+        <rect x="205" y="28" width="92" height="24" rx="5"
+              fill="none" stroke="#b8c4d1" stroke-width="1" opacity="0.5"/>
+        <!-- Elbow label (will appear at bottom after 180° CSS flip) -->
+        <text x="251" y="8" font-size="10" fill="#64748b"
+          font-family="'Segoe UI',Arial" font-weight="600" text-anchor="middle"
+          transform="rotate(180 251 8)">Elbow</text>
+
+        <!-- ═══ FOREARM BONES (vertical pair) ═══ -->
+        <rect x="232" y="64" width="17" height="162" rx="7"
+              fill="url(#bone)" stroke="#94a3b8" stroke-width="1.5"/>
+        <rect x="253" y="64" width="17" height="162" rx="7"
+              fill="url(#bone)" stroke="#94a3b8" stroke-width="1.5"/>
+
+        <!-- ═══ EXTENSOR GROUP (right / dorsal side) ═══ -->
+        <!-- Offset further right so it never overlaps the bone -->
+        <path id="extPath"
+          d="M 270 64 Q 322 146 272 226"
+          fill="none" stroke="#fca5a5" stroke-width="16"
+          stroke-linecap="round" opacity="0.65"
+          style="transition: all 0.5s cubic-bezier(0.4,0,0.2,1);"/>
+
+        <!-- Extensor label connector -->
+        <line x1="322" y1="146" x2="390" y2="108" stroke="#cbd5e1" stroke-width="1"/>
+        <circle cx="322" cy="146" r="2.5" fill="#fca5a5"/>
+        <!-- Labels are counter-rotated 180° so they read correctly after SVG flip -->
+        <text x="446" y="102" font-size="11.5" fill="#b91c1c"
+          font-family="'Segoe UI',Arial" font-weight="700"
+          transform="rotate(180 446 102)" text-anchor="start">Flexor Group</text>
+        <text x="446" y="117" font-size="9.5" fill="#94a3b8"
+          font-family="'Segoe UI',Arial"
+          transform="rotate(180 446 117)" text-anchor="start">(Flex. Carpi Radialis)</text>
+
+        <!-- ═══ FLEXOR GROUP (left / palmar side) ═══ -->
+        <!-- Offset further left so it never overlaps the bone -->
+        <path id="flexPath"
+          d="M 232 64 Q 180 146 230 226"
+          fill="none" stroke="#fcd34d" stroke-width="16"
+          stroke-linecap="round" opacity="0.65"
+          style="transition: all 0.5s cubic-bezier(0.4,0,0.2,1);"/>
+
+        <!-- Flexor label connector -->
+        <line x1="180" y1="146" x2="112" y2="108" stroke="#cbd5e1" stroke-width="1"/>
+        <circle cx="180" cy="146" r="2.5" fill="#fcd34d"/>
+        <text x="56" y="102" font-size="11.5" fill="#b45309"
+          font-family="'Segoe UI',Arial" font-weight="700"
+          transform="rotate(180 56 102)" text-anchor="end">Extensor Group</text>
+        <text x="56" y="117" font-size="9.5" fill="#94a3b8"
+          font-family="'Segoe UI',Arial"
+          transform="rotate(180 56 117)" text-anchor="end">(Ext. Carpi Radialis)</text>
+
+        <!-- ═══ ANGLE ARC at wrist ═══ -->
+        <path id="angleArc" d="" fill="none" stroke="#94a3b8"
+              stroke-width="1.5" stroke-dasharray="4 3"/>
+        <text id="angleArcLabel" x="251" y="210" font-size="11" fill="#94a3b8"
+          font-family="'Segoe UI',Arial" text-anchor="middle"
+          transform="rotate(180 251 210)">0°</text>
+
+        <!-- ═══ DIRECTIONAL HINTS ═══ -->
+        <text x="390" y="282" font-size="10" fill="#fca5a5"
+          font-family="'Segoe UI',Arial" font-style="italic"
+          transform="rotate(180 390 282)" text-anchor="middle">← Flexion</text>
+        <text x="150" y="282" font-size="10" fill="#fcd34d"
+          font-family="'Segoe UI',Arial" font-style="italic"
+          transform="rotate(180 150 282)" text-anchor="middle">Extension →</text>
+
+        <!-- ═══ WRIST + HAND GROUP ═══
+             Pivot: (251, 234)
+             Extension = rotate +32° | Flexion = rotate -32°
+        -->
+        <g id="handLayout" transform="translate(0 -12)">
+        <g id="handScale" transform="translate(251 234) scale(1.08) translate(-251 -234)">
+        <g id="handGroup"
+          style="transform-origin: 251px 234px;
+                 transform: rotate(0deg);
+                 transition: transform 0.5s cubic-bezier(0.4,0,0.2,1);">
+
+          <!-- Wrist joint -->
+          <circle cx="251" cy="234" r="21" fill="url(#pivot)" filter="url(#shadow)"/>
+          <circle cx="251" cy="234" r="9"  fill="#cbd5e1" opacity="0.55"/>
+          <!-- Wrist label -->
+          <text x="251" y="262" font-size="9.5" fill="#64748b"
+            font-family="'Segoe UI',Arial" text-anchor="middle"
+            transform="rotate(180 251 262)">Wrist</text>
+
+          <!-- Palm -->
+          <path d="M 233 249 L 230 310 Q 251 325 272 310 L 269 249 Z"
+                fill="url(#bone)" stroke="#94a3b8" stroke-width="1.5"/>
+
+          <!-- Fingers -->
+          <rect x="233" y="308" width="10" height="35" rx="4"
+                fill="url(#bone)" stroke="#94a3b8" stroke-width="1.2"/>
+          <rect x="245" y="310" width="10" height="38" rx="4"
+                fill="url(#bone)" stroke="#94a3b8" stroke-width="1.2"/>
+          <rect x="257" y="310" width="10" height="35" rx="4"
+                fill="url(#bone)" stroke="#94a3b8" stroke-width="1.2"/>
+          <rect x="268" y="308" width="9"  height="28" rx="4"
+                fill="url(#bone)" stroke="#94a3b8" stroke-width="1.2"/>
+
+          <!-- Thumb -->
+          <rect x="272" y="253" width="26" height="11" rx="5"
+                fill="url(#bone)" stroke="#94a3b8" stroke-width="1.2"/>
+          <rect x="296" y="251" width="20" height="11" rx="5"
+                fill="url(#bone)" stroke="#94a3b8" stroke-width="1.2"/>
+
+          <!-- Knuckle dots -->
+          <circle cx="238" cy="309" r="2" fill="#b8c4d1" opacity="0.7"/>
+          <circle cx="250" cy="311" r="2" fill="#b8c4d1" opacity="0.7"/>
+          <circle cx="262" cy="311" r="2" fill="#b8c4d1" opacity="0.7"/>
+          <circle cx="272" cy="309" r="2" fill="#b8c4d1" opacity="0.7"/>
+
+          <!-- Tendons -->
+          <line x1="244" y1="245" x2="244" y2="257"
+                stroke="#f87171" stroke-width="3.5" stroke-linecap="round"/>
+          <line x1="258" y1="245" x2="258" y2="257"
+                stroke="#f87171" stroke-width="3.5" stroke-linecap="round"/>
+        </g>
+        </g>
+        </g>
+      </svg>
+    </div>
+  </div>
+</div>
+
+<script>
+  let currentState = 'neutral';
+  let currentAngle = 0; // -32 = full flexion, +32 = full extension
+
+  const infos = {
+    neutral:
+      '<strong>Neutral Position:</strong> Forearm in handshake orientation, arm pointing downward. Both extensor and flexor groups are relaxed. EMG shows low-amplitude baseline noise only.',
+    extension:
+      '<strong>Wrist Extension (→):</strong> The <em>Flexor Group</em> (Flex. Carpi Radialis) contracts — shortens and bulges on the palmar side. The Extensor Group is reciprocally inhibited and stretches flat. EMG shows high-amplitude motor-unit spikes.',
+    flexion:
+      '<strong>Wrist Flexion (←):</strong> The <em>Extensor Group</em> (Ext. Carpi Radialis) contracts — shortens and bulges on the dorsal side. The Flexor Group is reciprocally inhibited and stretches flat. EMG shows high-amplitude motor-unit spikes.'
+  };
+
+  const angleTargets = { extension: 32, neutral: 0, flexion: -32 };
+
+  function onSlider(val) {
+    currentAngle = parseInt(val);
+    document.getElementById('angleDisplay').textContent =
+      (currentAngle > 0 ? '+' : '') + currentAngle + '°';
+    if (currentAngle >= 10)       currentState = 'extension';
+    else if (currentAngle <= -10) currentState = 'flexion';
+    else                          currentState = 'neutral';
+    updateButtons(); updateBadges(); updateSVG();
+    document.getElementById('infoBox').innerHTML = infos[currentState];
+  }
+
+  function setState(s) {
+    currentState = s;
+    currentAngle = angleTargets[s];
+    document.getElementById('angleSlider').value = currentAngle;
+    document.getElementById('angleDisplay').textContent =
+      (currentAngle > 0 ? '+' : '') + currentAngle + '°';
+    updateButtons(); updateBadges(); updateSVG();
+    document.getElementById('infoBox').innerHTML = infos[s];
+  }
+
+  function updateButtons() {
+    ['btnExt','btnNeu','btnFlex'].forEach(id =>
+      document.getElementById(id).className = 'btn');
+    if (currentState === 'extension')
+      document.getElementById('btnExt').classList.add('active-ext');
+    else if (currentState === 'flexion')
+      document.getElementById('btnFlex').classList.add('active-flex');
+    else
+      document.getElementById('btnNeu').classList.add('active-neutral');
+  }
+
+  function updateBadges() {
+    document.getElementById('badgeExt').className =
+      'badge' + (currentState === 'extension' ? ' active-ext'  : '');
+    document.getElementById('badgeFlex').className =
+      'badge' + (currentState === 'flexion'   ? ' active-flex' : '');
+  }
+
+  function updateSVG() {
+    const hand = document.getElementById('handGroup');
+    const ext  = document.getElementById('extPath');
+    const flex = document.getElementById('flexPath');
+
+    // Rotation matches original logic exactly
+    hand.style.transform = `rotate(${currentAngle}deg)`;
+
+    drawAngleArc(currentAngle);
+
+    if (currentState === 'extension') {
+      // Flexor CONTRACTS — bulges further left, thicker, red glow
+      flex.setAttribute('d', 'M 232 64 Q 136 146 230 226');
+      flex.setAttribute('stroke-width', '22');
+      flex.setAttribute('stroke', '#ef4444');
+      flex.setAttribute('opacity', '0.95');
+      flex.setAttribute('filter', 'url(#glow)');
+
+      // Extensor STRETCHES — flattens, thin, pale
+      ext.setAttribute('d', 'M 270 64 Q 294 146 272 226');
+      ext.setAttribute('stroke-width', '8');
+      ext.setAttribute('stroke', '#fca5a5');
+      ext.setAttribute('opacity', '0.30');
+      ext.removeAttribute('filter');
+
+    } else if (currentState === 'flexion') {
+      // Extensor CONTRACTS — bulges further right, thicker, amber glow
+      ext.setAttribute('d', 'M 270 64 Q 366 146 272 226');
+      ext.setAttribute('stroke-width', '22');
+      ext.setAttribute('stroke', '#f59e0b');
+      ext.setAttribute('opacity', '0.95');
+      ext.setAttribute('filter', 'url(#glowAmber)');
+
+      // Flexor STRETCHES — flattens, thin, pale
+      flex.setAttribute('d', 'M 232 64 Q 208 146 230 226');
+      flex.setAttribute('stroke-width', '8');
+      flex.setAttribute('stroke', '#fcd34d');
+      flex.setAttribute('opacity', '0.30');
+      flex.removeAttribute('filter');
+
+    } else {
+      // NEUTRAL — both at resting tone
+      ext.setAttribute('d', 'M 270 64 Q 322 146 272 226');
+      ext.setAttribute('stroke-width', '16');
+      ext.setAttribute('stroke', '#fca5a5');
+      ext.setAttribute('opacity', '0.65');
+      ext.removeAttribute('filter');
+
+      flex.setAttribute('d', 'M 232 64 Q 180 146 230 226');
+      flex.setAttribute('stroke-width', '16');
+      flex.setAttribute('stroke', '#fcd34d');
+      flex.setAttribute('opacity', '0.65');
+      flex.removeAttribute('filter');
+    }
+  }
+
+  function drawAngleArc(angleDeg) {
+    // Wrist pivot in SVG coords (before 180° CSS flip): (251, 234)
+    // Forearm points UP in SVG → angle = -π/2
+    // Hand at neutral also points DOWN → angle = +π/2
+    // Extension = hand rotates right in SVG (+angleDeg)
+    // Arc drawn between forearm axis (up) and hand axis
+    const cx = 251, cy = 234, r = 48;
+
+    const forearmAngle = -Math.PI / 2; // pointing up in SVG
+    const handAngle    = Math.PI / 2 + (angleDeg * Math.PI / 180); // pointing down + rotation
+
+    const x1 = cx + r * Math.cos(forearmAngle);
+    const y1 = cy + r * Math.sin(forearmAngle);
+    const x2 = cx + r * Math.cos(handAngle);
+    const y2 = cy + r * Math.sin(handAngle);
+
+    const sweep = angleDeg >= 0 ? 1 : 0;
+    const d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 0 ${sweep} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+    document.getElementById('angleArc').setAttribute('d', d);
+
+    // Label — offset to the side of the arc
+    const midAngle = (forearmAngle + handAngle) / 2 + (angleDeg < 0 ? Math.PI : 0);
+    const lx = cx + (r + 18) * Math.cos(midAngle);
+    const ly = cy + (r + 18) * Math.sin(midAngle);
+    const lbl = document.getElementById('angleArcLabel');
+    lbl.setAttribute('x', lx.toFixed(1));
+    lbl.setAttribute('y', ly.toFixed(1));
+    lbl.setAttribute('transform', `rotate(180 ${lx.toFixed(1)} ${ly.toFixed(1)})`);
+    lbl.textContent = Math.abs(angleDeg) + '°';
+  }
+
+  // ─── EMG ──────────────────────────────────────────────────
+  const canvas = document.getElementById('emgCanvas');
+  const ctx    = canvas.getContext('2d');
+  const BUF    = 400;
+  const data   = new Array(BUF).fill(0);
+  let burstTimer = 0;
+
+  function animateEMG() {
+    const isActive = currentState !== 'neutral';
+    const isExt    = currentState === 'extension';
+    const baseAmp  = isActive ? 36 : 2.5;
+    let sample = (Math.random() - 0.5) * baseAmp;
+
+    if (isActive) {
+      burstTimer++;
+      if (burstTimer % (8 + Math.floor(Math.random() * 7)) === 0)
+        sample = (Math.random() > 0.5 ? 1 : -1) * baseAmp * (1.8 + Math.random() * 0.8);
+    } else { burstTimer = 0; }
+
+    data.shift(); data.push(sample);
+
+    const W = canvas.width, H = canvas.height, cy2 = H / 2;
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+    for (let y = 0; y <= H; y += H/4) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+    for (let x = 0; x <= W; x += W/8) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
+    ctx.strokeStyle = '#334155'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, cy2); ctx.lineTo(W, cy2); ctx.stroke();
+
+    // Color: red for extension (flexor active), amber for flexion (extensor active)
+    let traceColor = '#38bdf8';
+    if (isExt)         traceColor = '#f87171';
+    else if (isActive) traceColor = '#fbbf24';
+
+    ctx.strokeStyle = traceColor; ctx.lineWidth = 1.8; ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < data.length; i++) {
+      const x = (i / (data.length - 1)) * W;
+      const y = cy2 - (data[i] / 50) * (H * 0.85);
+      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    const ml = document.getElementById('emgMuscleLabel');
+    if (isExt)         { ml.textContent = 'Flexor Group';   ml.style.color = '#f87171'; }
+    else if (isActive) { ml.textContent = 'Extensor Group'; ml.style.color = '#fbbf24'; }
+    else               { ml.textContent = '—';              ml.style.color = '#94a3b8'; }
+    document.getElementById('emgLabel').textContent = isActive ? '~850 µV peak' : '~10 µV';
+
+    requestAnimationFrame(animateEMG);
+  }
+
+  updateSVG();
+  drawAngleArc(0);
+  animateEMG();
+</script>
+</body>
+</html>
